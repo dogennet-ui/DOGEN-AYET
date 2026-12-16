@@ -1,0 +1,41 @@
+name: Test binary release transfer without publishing
+on:
+  push:
+    paths:
+      - '.github/workflows/test-binary-transfer.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Upload and retrieve neutral binary in temporary draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          TAG="transfer-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export TAG
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=bytes(range(256))*2
+          assert hashlib.sha256(data).hexdigest()=='110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b'
+          Path('transfer-test.bin').write_bytes(data)
+          PY
+          gh api --method POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f name="Temporary binary transfer test" -F draft=true -F prerelease=true -f target_commitish="$GITHUB_SHA" > test-release.json
+          RELEASE_ID=$(jq -er '.id' test-release.json)
+          trap 'gh api --method DELETE "repos/$GH_REPO/releases/$RELEASE_ID" >/dev/null' EXIT
+          jq -e '.draft == true and .prerelease == true' test-release.json >/dev/null
+          gh api --method POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/$GH_REPO/releases/$RELEASE_ID/assets?name=transfer-test.bin" --input transfer-test.bin > asset.json
+          ASSET_ID=$(jq -er '.id' asset.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$ASSET_ID" > downloaded.bin
+          cmp transfer-test.bin downloaded.bin
+          echo '110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b  downloaded.bin' | sha256sum -c -
+          gh api --method DELETE "repos/$GH_REPO/releases/$RELEASE_ID" >/dev/null
+          trap - EXIT
+          echo "PASS: binary upload, download, byte comparison, SHA-256, temporary draft cleanup. No APK or religious content was published."
