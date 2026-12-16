@@ -1,0 +1,79 @@
+name: Secure APK transfer to unpublished draft
+on:
+  push:
+    paths:
+      - '.github/workflows/secure-draft-transfer.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create one-time transfer key
+        run: |
+          mkdir -p "$RUNNER_TEMP/dogen-transfer"
+          chmod 700 "$RUNNER_TEMP/dogen-transfer"
+          cd "$RUNNER_TEMP/dogen-transfer"
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out private.pem 2>/dev/null
+          openssl pkey -in private.pem -pubout -out public.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transfer-public-key
+          path: ${{ runner.temp }}/dogen-transfer/public.pem
+          retention-days: 1
+      - name: Receive encrypted APK, verify, attach to draft only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dogen-transfer"
+          trap 'rm -f private.pem key.bin candidate.apk encrypted.bin' EXIT
+          path="release-transfer/v2.2/$GITHUB_RUN_ID.json"
+          for n in $(seq 1 100); do
+            if gh api "repos/$GH_REPO/contents/$path" --jq .content 2>/dev/null | base64 -d > transfer.json && test -s transfer.json; then break; fi
+            sleep 5
+          done
+          test -s transfer.json
+          python - <<'PY'
+          import json,base64,re,os
+          m=json.load(open('transfer.json'))
+          assert str(m['run_id'])==os.environ['GITHUB_RUN_ID']
+          assert m['sha256']=='5e62e9e55298b76f0ac6fe7e28568f51e219410ee6a45134f32f773af051a67b'
+          assert 1<=len(m['blobs'])<=30 and all(re.fullmatch('[0-9a-f]{40}',x) for x in m['blobs'])
+          open('blobs.txt','w').write('\n'.join(m['blobs'])+'\n')
+          open('wrapped.bin','wb').write(base64.b64decode(m['wrapped'],validate=True))
+          PY
+          : > encrypted.bin
+          while read -r sha; do
+            gh api "repos/$GH_REPO/git/blobs/$sha" --jq .content | base64 -d >> encrypted.bin
+          done < blobs.txt
+          openssl pkeyutl -decrypt -inkey private.pem -in wrapped.bin -out key.bin -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+          python - <<'PY'
+          import json,base64,hashlib,hmac,subprocess
+          m=json.load(open('transfer.json'))
+          k=open('key.bin','rb').read()
+          assert len(k)==64
+          iv=base64.b64decode(m['iv'],validate=True)
+          assert len(iv)==16
+          ciphertext=open('encrypted.bin','rb').read()
+          assert len(ciphertext)<5100000
+          assert hmac.compare_digest(hmac.new(k[32:],iv+ciphertext,hashlib.sha256).hexdigest(),m['mac'])
+          p=subprocess.run(['openssl','enc','-d','-aes-256-cbc','-K',k[:32].hex(),'-iv',iv.hex(),'-in','encrypted.bin','-out','candidate.apk'],check=True,capture_output=True)
+          b=open('candidate.apk','rb').read()
+          assert len(b)==5059968
+          assert hashlib.sha256(b).hexdigest()==m['sha256']
+          PY
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[]' | jq -s '[.[] | select(.tag_name=="v2.2")] | if length==1 then .[0] else error("draft not unique") end' > release.json
+          jq -e '.draft == true and ([.assets[] | select(.name=="DOGEN_AYET.apk")] | length==0)' release.json >/dev/null
+          RID=$(jq -er .id release.json)
+          gh api --method POST -H 'Content-Type: application/vnd.android.package-archive' "https://uploads.github.com/repos/$GH_REPO/releases/$RID/assets?name=DOGEN_AYET.apk" --input candidate.apk > asset.json
+          AID=$(jq -er .id asset.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$AID" > received.apk
+          cmp candidate.apk received.apk
+          echo '5e62e9e55298b76f0ac6fe7e28568f51e219410ee6a45134f32f773af051a67b  received.apk' | sha256sum -c -
+          echo "PASS: exact signed APK attached to unpublished v2.2 draft. No public release performed."
