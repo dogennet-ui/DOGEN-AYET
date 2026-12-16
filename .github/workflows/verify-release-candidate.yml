@@ -79,7 +79,7 @@ jobs:
           python - <<'PY'
           import json,re
           m=json.load(open('payload.bin'))
-          certs=re.findall(r'Signer #\\d+ certificate SHA-256 digest: ([0-9a-f]+)',open('apk-verification.txt').read())
+          certs=re.findall(r'Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]+)',open('apk-verification.txt').read())
           assert certs==['fc25a9bfb609d6aa9097923bf396c68fd4303b910f54edabd0e47e164357f81c'], 'APK signer mismatch'
           b=open('apk-badging.txt').read().splitlines()[0]
           assert "name='"+m['packageName']+"'" in b
