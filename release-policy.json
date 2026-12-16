@@ -10,5 +10,9 @@
     "SHA256SUMS.txt"
   ],
   "manifestUrl": "https://github.com/dogennet-ui/DOGEN-AYET/releases/latest/download/update.json",
-  "status": "awaiting_verified_build"
+  "status": "candidate_built_pending_device_test_and_distribution_clearance",
+  "candidateVersionCode": 21,
+  "candidateVersionName": "2.1",
+  "candidateApkSha256": "cacce07e13862abdc106200968548469e191f90262273e3ce7730d40c3971421",
+  "verifiedCompileRun": 49768421781
 }
