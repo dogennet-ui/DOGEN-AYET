@@ -1,0 +1,14 @@
+*.p12
+*.jks
+*.keystore
+*.pem
+*.key
+*.env
+.env*
+*.zip
+*.apk
+private/
+backup/
+baseline/
+dist/
+__pycache__/
