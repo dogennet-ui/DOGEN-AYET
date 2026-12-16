@@ -9,10 +9,10 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -23,7 +23,7 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/d8" --version
       - name: Compile updater only
         run: |
-          if [ ! -d updater/src ]; then
+          if [ ! -f updater/src/com/dogen/ayet/sync18/update/UpdateActivity.java ]; then
             echo 'Updater sources not yet committed; SDK check only.'
             exit 0
           fi
