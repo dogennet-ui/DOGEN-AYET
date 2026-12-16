@@ -62,3 +62,27 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           python -c 'import json,os; assert os.path.getsize("DOGEN_AYET.apk")==json.load(open("payload.bin"))["size"]'
           echo "Signed metadata and APK bytes verified. This workflow never publishes."
+      - name: Independently verify Android signature and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/android-release-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl --fail --location --retry 2 --max-time 180 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/release-cmdline.zip"
+          unzip -q "$RUNNER_TEMP/release-cmdline.zip" -d "$SDK_ROOT/cmdline-tools"
+          SDK="$SDK_ROOT/cmdline-tools/cmdline-tools/bin/sdkmanager"
+          yes | "$SDK" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDK" --sdk_root="$SDK_ROOT" 'build-tools;34.0.0'
+          cd "$RUNNER_TEMP/dogen-check"
+          "$SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose --print-certs DOGEN_AYET.apk > apk-verification.txt
+          "$SDK_ROOT/build-tools/34.0.0/aapt" dump badging DOGEN_AYET.apk > apk-badging.txt
+          python - <<'PY'
+          import json,re
+          m=json.load(open('payload.bin'))
+          certs=re.findall(r'Signer #\\d+ certificate SHA-256 digest: ([0-9a-f]+)',open('apk-verification.txt').read())
+          assert certs==['fc25a9bfb609d6aa9097923bf396c68fd4303b910f54edabd0e47e164357f81c'], 'APK signer mismatch'
+          b=open('apk-badging.txt').read().splitlines()[0]
+          assert "name='"+m['packageName']+"'" in b
+          assert "versionCode='"+str(m['versionCode'])+"'" in b
+          print('Android signature, package name and version verified.')
+          PY
