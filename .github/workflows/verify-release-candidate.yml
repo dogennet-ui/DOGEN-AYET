@@ -1,0 +1,59 @@
+name: Verify release candidate
+on:
+  push:
+    paths:
+      - '.github/workflows/verify-release-candidate.yml'
+      - 'release-verification/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        default: 'v2.2'
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag || 'v2.2' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify signed metadata and APK availability
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dogen-check"
+          cd "$RUNNER_TEMP/dogen-check"
+          gh release download "$RELEASE_TAG" --pattern update.json --pattern SHA256SUMS.txt
+          openssl x509 -in "$GITHUB_WORKSPACE/release-verification/public-signing-certificate.txt" -pubkey -noout > public-key.txt
+          openssl x509 -in "$GITHUB_WORKSPACE/release-verification/public-signing-certificate.txt" -outform DER | sha256sum | grep '^fc25a9bfb609d6aa9097923bf396c68fd4303b910f54edabd0e47e164357f81c '
+          python - <<'PY'
+          import json,base64,os,re
+          e=json.load(open('update.json'))
+          p=base64.b64decode(e['payload'],validate=True)
+          open('payload.bin','wb').write(p)
+          open('signature.bin','wb').write(base64.b64decode(e['signature'],validate=True))
+          m=json.loads(p)
+          assert m['schema']==1 and m['repository']==os.environ['GH_REPO']
+          assert m['tag']==os.environ['RELEASE_TAG'] and m['packageName']=='com.dogen.ayet.sync18'
+          assert m['asset']=='DOGEN_AYET.apk' and isinstance(m['versionCode'],int) and m['versionCode']>=22
+          assert re.fullmatch('[0-9a-f]{64}',m['sha256'])
+          assert 0<m['size']<=150*1024*1024
+          assert open('SHA256SUMS.txt').read().strip()==m['sha256']+'  DOGEN_AYET.apk'
+          PY
+          openssl dgst -sha256 -verify public-key.txt -signature signature.bin payload.bin
+          gh release view "$RELEASE_TAG" --json assets > assets.json
+          python - <<'PY'
+          import json
+          a={x['name']:x for x in json.load(open('assets.json'))['assets']}
+          assert 'DOGEN_AYET.apk' in a, 'APK missing; do not publish this draft'
+          m=json.load(open('payload.bin'))
+          assert a['DOGEN_AYET.apk']['size']==m['size']
+          PY
+          gh release download "$RELEASE_TAG" --pattern DOGEN_AYET.apk
+          sha256sum -c SHA256SUMS.txt
+          python -c 'import json,os; assert os.path.getsize("DOGEN_AYET.apk")==json.load(open("payload.bin"))["size"]'
+          echo "Signed metadata and APK bytes verified. This workflow never publishes."
