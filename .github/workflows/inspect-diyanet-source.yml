@@ -1,4 +1,4 @@
-name: Retrieve official Quran Word source
+name: Check alternate official Diyanet Quran sources
 on:
   push:
     paths:
@@ -10,14 +10,32 @@ jobs:
   inspect:
     runs-on: ubuntu-24.04
     steps:
-      - name: Download official public Word document
+      - name: Check official public hosts in parallel
+        shell: bash
         run: |
-          mkdir -p source-discovery
-          curl -fSL --retry 1 --connect-timeout 10 --max-time 40 'https://webdosya.diyanet.gov.tr/kuran/kuranikerim/dosyalar/document/kuran.doc' -o source-discovery/kuran.doc
-          file source-discovery/kuran.doc
-          sha256sum source-discovery/kuran.doc
+          mkdir -p official
+          probe() {
+            name="$1"; url="$2"
+            if curl -fLsS --connect-timeout 8 --max-time 25 -A 'Mozilla/5.0' "$url" -o "official/$name.tmp"; then
+              mv "official/$name.tmp" "official/$name"
+              file "official/$name"
+              sha256sum "official/$name"
+            else
+              echo "Unavailable: $name"
+              rm -f "official/$name.tmp"
+            fi
+          }
+          probe kuran.doc 'https://webdosya.diyanet.gov.tr/kuran/kuranikerim/dosyalar/document/kuran.doc' &
+          probe legacy.html 'https://kuran.diyanet.gov.tr/mushaf/kuran-tefsir-1/F%C3%A2tiha-S%C3%BCresi-1/ayet-1/diyanet-isleri-baskanligi-meali-1' &
+          probe library.html 'https://dijital.diyanet.gov.tr/Kitaplik/kuran-kitapligi/kuran-i-kerim-bilgisayar-hatli?id=428' &
+          probe portal.html 'https://kuran.diyanet.gov.tr/kuran?mode=meal' &
+          probe downloads.html 'https://kuran.diyanet.gov.tr/yayinlarimiz' &
+          probe api.html 'https://acikkaynakkuran-dev.diyanet.gov.tr/' &
+          wait
+          ls -l official
       - uses: actions/upload-artifact@v4
         with:
-          name: diyanet-official-word-source
-          path: source-discovery/kuran.doc
+          name: official-diyanet-alternatives
+          path: official/
+          if-no-files-found: error
           retention-days: 1
