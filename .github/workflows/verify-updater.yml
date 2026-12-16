@@ -1,0 +1,38 @@
+name: DOGEN AYET updater verification
+on:
+  push:
+    paths:
+      - 'updater/**'
+      - '.github/workflows/verify-updater.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: SDK tools
+        run: |
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          test -f "$ANDROID_HOME/platforms/android-34/android.jar"
+          "$ANDROID_HOME/build-tools/34.0.0/d8" --version
+      - name: Compile updater only
+        run: |
+          if [ ! -d updater/src ]; then
+            echo 'Updater sources not yet committed; SDK check only.'
+            exit 0
+          fi
+          mkdir -p classes dex
+          find updater/src -name '*.java' > sources.txt
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-34/android.jar" -d classes @sources.txt
+          "$ANDROID_HOME/build-tools/34.0.0/d8" --release --min-api 24 --lib "$ANDROID_HOME/platforms/android-34/android.jar" --output dex $(find classes -name '*.class')
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('dex/classes.dex') != '' }}
+        with:
+          name: updater-dex-unsigned
+          path: dex/classes.dex
