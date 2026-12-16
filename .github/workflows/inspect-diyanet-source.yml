@@ -1,4 +1,4 @@
-name: Inspect official Quran download
+name: Retrieve official Quran Word source
 on:
   push:
     paths:
@@ -10,23 +10,14 @@ jobs:
   inspect:
     runs-on: ubuntu-24.04
     steps:
-      - name: Discover official downloadable sources
+      - name: Download official public Word document
         run: |
-          curl -fsSL --max-time 30 'https://kuran.diyanet.gov.tr/yayinlarimiz' -o page.html
-          python - <<'PY'
-          from html.parser import HTMLParser
-          class P(HTMLParser):
-            def handle_starttag(self,t,a):
-              for k,v in a:
-                if k in ('href','src') and v and any(x in v.lower() for x in ('.doc','.zip','.ttf','.epub','.js','yayin','download')):
-                  print(t,k,v)
-          P().feed(open('page.html').read())
-          print('page length',len(open('page.html').read()))
-          PY
           mkdir -p source-discovery
-          cp page.html source-discovery/
+          curl -fSL --retry 1 --connect-timeout 10 --max-time 40 'https://webdosya.diyanet.gov.tr/kuran/kuranikerim/dosyalar/document/kuran.doc' -o source-discovery/kuran.doc
+          file source-discovery/kuran.doc
+          sha256sum source-discovery/kuran.doc
       - uses: actions/upload-artifact@v4
         with:
-          name: diyanet-source-discovery
-          path: source-discovery/
+          name: diyanet-official-word-source
+          path: source-discovery/kuran.doc
           retention-days: 1
