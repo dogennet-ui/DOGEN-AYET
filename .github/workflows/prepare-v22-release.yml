@@ -1,0 +1,40 @@
+name: Prepare v2.2 draft release
+on:
+  push:
+    paths:
+      - '.github/workflows/prepare-v22-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare signed release metadata
+        run: |
+          cp release-candidates/v2.2/update.json update.json
+          python - <<'PY'
+          import json,base64
+          x=json.load(open('update.json'))
+          p=json.loads(base64.b64decode(x['payload']))
+          assert p['repository']=='dogennet-ui/DOGEN-AYET'
+          assert p['tag']=='v2.2' and p['versionCode']==22
+          assert p['asset']=='DOGEN_AYET.apk'
+          assert p['sha256']=='5e62e9e55298b76f0ac6fe7e28568f51e219410ee6a45134f32f773af051a67b'
+          assert p['size']==5059968
+          open('SHA256SUMS.txt','w').write(p['sha256']+'  DOGEN_AYET.apk\n')
+          open('notes.md','w').write(p['notesTr']+'\n\nCihaz testi ve içerik dağıtım onayı tamamlandıktan sonra, yalnızca doğrulanmış DOGEN_AYET.apk dosyası eklenip yayınlanmalıdır.\n')
+          PY
+      - name: Create draft only, never publish incomplete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v2.2 --json isDraft >/tmp/release.json 2>/dev/null; then
+            python -c 'import json; assert json.load(open("/tmp/release.json"))["isDraft"], "Published release must not be changed"'
+            echo "Draft already exists; leaving existing assets unchanged."
+          else
+            gh release create v2.2 update.json SHA256SUMS.txt --draft --title 'DOGEN AYET v2.2 - Tam Kuran' --notes-file notes.md --target "$GITHUB_SHA"
+          fi
+          gh release view v2.2 --json url,isDraft,assets
