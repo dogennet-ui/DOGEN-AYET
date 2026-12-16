@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "repository": "dogennet-ui/DOGEN-AYET",
+  "packageName": "com.dogen.ayet.sync18",
+  "baselineVersionCode": 20,
+  "certificateSha256": "fc25a9bfb609d6aa9097923bf396c68fd4303b910f54edabd0e47e164357f81c",
+  "assets": [
+    "DOGEN_AYET.apk",
+    "update.json",
+    "SHA256SUMS.txt"
+  ],
+  "manifestUrl": "https://github.com/dogennet-ui/DOGEN-AYET/releases/latest/download/update.json",
+  "status": "awaiting_verified_build"
+}
