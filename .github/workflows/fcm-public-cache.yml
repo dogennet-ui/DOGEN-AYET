@@ -1,0 +1,64 @@
+name: Resolve public Android Firebase SDK dependencies
+on:
+  push:
+    branches: [dogen-fcm-sdk-cache-2412]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GRADLE_USER_HOME: ${{ runner.temp }}/fcm-gradle-home
+    steps:
+      - name: Prepare isolated public sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fcm-sample/app/src/main" "$RUNNER_TEMP/fcm-offline"
+          cd "$RUNNER_TEMP/fcm-sample"
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'FirebasePublicDependencySample'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'com.google.gms.google-services' version '4.4.2' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application'; id 'com.google.gms.google-services' }
+          android {
+              namespace 'example.fcm.sample'
+              compileSdk 35
+              defaultConfig { applicationId 'example.fcm.sample'; minSdk 24; targetSdk 35; versionCode 1; versionName '1' }
+          }
+          dependencies { implementation 'com.google.firebase:firebase-messaging:24.1.2' }
+          EOF
+          echo 'android.useAndroidX=true' > gradle.properties
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Public sample"/></manifest>' > app/src/main/AndroidManifest.xml
+          cat > app/google-services.json <<'EOF'
+          {"project_info":{"project_number":"123456789012","project_id":"public-example","storage_bucket":"public-example.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:0123456789abcdef","android_client_info":{"package_name":"example.fcm.sample"}},"api_key":[{"current_key":"not-a-real-api-key-example"}]}],"configuration_version":"1"}
+          EOF
+          curl -fsSL --retry 2 https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/fcm-offline/gradle-8.9-bin.zip"
+          unzip -q "$RUNNER_TEMP/fcm-offline/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
+          sdkmanager "platforms;android-35" "build-tools;34.0.0"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon :app:assembleRelease
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --offline --no-daemon :app:assembleRelease
+      - name: Archive only public dependency files
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C "$GRADLE_USER_HOME" -czf "$RUNNER_TEMP/fcm-offline/gradle-cache.tar.gz" caches/modules-2
+          tar -C "$ANDROID_HOME" -czf "$RUNNER_TEMP/fcm-offline/android-sdk.tar.gz" platforms/android-35 build-tools/34.0.0 licenses
+          cd "$RUNNER_TEMP/fcm-offline"
+          sha256sum *.zip *.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-firebase-24.1.2-offline-sdk
+          path: ${{ runner.temp }}/fcm-offline/
+          compression-level: 0
+          retention-days: 1
