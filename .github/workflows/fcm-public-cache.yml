@@ -8,13 +8,12 @@ jobs:
   resolve:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      GRADLE_USER_HOME: ${{ runner.temp }}/fcm-gradle-home
     steps:
       - name: Prepare isolated public sample
         shell: bash
         run: |
           set -euo pipefail
+          export GRADLE_USER_HOME="$RUNNER_TEMP/fcm-gradle-home"
           mkdir -p "$RUNNER_TEMP/fcm-sample/app/src/main" "$RUNNER_TEMP/fcm-offline"
           cd "$RUNNER_TEMP/fcm-sample"
           cat > settings.gradle <<'EOF'
@@ -52,6 +51,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export GRADLE_USER_HOME="$RUNNER_TEMP/fcm-gradle-home"
           tar -C "$GRADLE_USER_HOME" -czf "$RUNNER_TEMP/fcm-offline/gradle-cache.tar.gz" caches/modules-2
           tar -C "$ANDROID_HOME" -czf "$RUNNER_TEMP/fcm-offline/android-sdk.tar.gz" platforms/android-35 build-tools/34.0.0 licenses
           cd "$RUNNER_TEMP/fcm-offline"
